@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Savdo bazasi</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}body{font:15px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;background:#f3f5f8;color:#1c2430}
+    header{background:#14532d;color:#fff;padding:12px 16px;display:flex;gap:10px;align-items:center}header b{font-size:17px;margin-right:auto}
+    nav{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;background:#fff;border-bottom:1px solid #dde2e8}
+    main{padding:12px;max-width:1200px;margin:auto}
+    button,input,select{font:inherit;padding:8px 10px;border:1px solid #c5ccd6;border-radius:7px;background:#fff;color:inherit}button{cursor:pointer}button.main,nav button.on{background:#15803d;border-color:#15803d;color:#fff}
+    .box{background:#fff;border:1px solid #dde2e8;border-radius:10px;padding:12px;margin-bottom:12px}.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;align-items:end}
+    label{display:flex;flex-direction:column;font-size:12px;color:#5b6675;gap:3px}label input,label select{width:100%;font-size:15px}
+    .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px}.wrap{overflow-x:auto}
+    table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid #dde2e8;padding:6px 8px;text-align:left;white-space:nowrap}th{background:#eef2f6}td.n,th.n{text-align:right}
+    tfoot td{font-weight:700;background:#f8fafc}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:12px}.card{background:#fff;border:1px solid #dde2e8;border-radius:10px;padding:12px}.card small{color:#5b6675}.card div{font-size:21px;font-weight:700}
+    #login{max-width:340px;margin:12vh auto;display:flex;flex-direction:column;gap:10px}#msg{position:fixed;left:12px;right:12px;bottom:12px;margin:auto;max-width:460px;padding:11px;border-radius:8px;color:#fff;display:none}
+    h3{margin-bottom:8px}@media print{header,nav,.noprint,thead tr.filter-row{display:none!important}body{background:#fff}.box{border:0;padding:0}}
+  </style>
+</head>
+<body>
+<div id="app"></div><div id="msg"></div>
+<script>
+/* GitHub Pages static backend shim. Data is stored in the browser. */
+(function(){
+  const KEY='savdo-bazasi-static-v1';
+  let db;
+  try{db=JSON.parse(localStorage.getItem(KEY)||'null');}catch(e){db=null;}
+  if(!db){db={users:[{id:'u1',login:'admin',pass:'admin123',name:'Admin',role:'admin',active:'ha'}],tables:{kirim:[],mahsulot:[],tolov:[],bozor:[],ishxona:[]}};}
+  function save(){localStorage.setItem(KEY,JSON.stringify(db));}
+  function uzDate(){const d=new Date();const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return y+'-'+m+'-'+day;}
+  let staticToken='',staticMe=null;
+  const realFetch=window.fetch.bind(window);
+  window.fetch=async function(path,options={}){
+    if(!String(path).startsWith('/api/')) return realFetch(path,options);
+    const method=(options.method||'GET').toUpperCase();
+    let input={};
+    try{input=options.body?JSON.parse(options.body):{};}catch(e){}
+    let status=200,result={};
+    if(path==='/api/login'&&method==='POST'){
+      const v=String(input.login||'').trim();
+      const u=db.users.find(x=>(x.login===v||x.name===v)&&x.pass===String(input.password||'')&&x.active!=='yoq');
+      if(!u){status=401;result={error:'Login yoki parol noto‘g‘ri'};}
+      else{staticToken='static-'+u.id;staticMe={id:u.id,name:u.name,role:u.role};result={token:staticToken,data:publicStatic(staticMe)};}
+    }else if(path==='/api/data'&&method==='GET'){
+      result=staticMe?publicStatic(staticMe):{};
+      if(!staticMe)status=401;
+    }else if(path==='/api/logout'&&method==='POST'){
+      staticToken='';staticMe=null;result={ok:true};
+    }else if(path==='/api/row'&&method==='POST'){
+      if(!staticMe){status=401;result={error:'SESSIYA tugagan'};}
+      else{
+        const key=String(input.key||''), values=input.values||{};
+        if(!db.tables[key]){status=400;result={error:'Noma‘lum jadval'};}
+        else{
+          let id=input.id||crypto.randomUUID();
+          const row={id,sana:uzDate()+'T00:00:00.000Z',filial:staticMe.name,userId:staticMe.id,...values,
+            summa:Number(values.summa||0),miqdor:Number(values.miqdor||0),narx:Number(values.narx||0)};
+          const i=db.tables[key].findIndex(r=>r.id===id);
+          if(i>=0){row.sana=db.tables[key][i].sana;row.filial=db.tables[key][i].filial;row.userId=db.tables[key][i].userId;db.tables[key][i]=row;}
+          else db.tables[key].push(row);
+          save();result=publicStatic(staticMe);
+        }
+      }
+    }else if(path==='/api/row/delete'&&method==='POST'){
+      if(!staticMe){status=401;result={error:'SESSIYA tugagan'};}
+      else{const key=String(input.key||'');db.tables[key]=(db.tables[key]||[]).filter(r=>r.id!==input.id);save();result=publicStatic(staticMe);}
+    }else if(path==='/api/user'&&method==='POST'){
+      if(!staticMe||staticMe.role!=='admin'){status=403;result={error:'Ruxsat yo‘q'};}
+      else{
+        const u=input.user||{}, login=String(u.login||'').trim(), name=String(u.name||'').trim(), pass=String(u.pass||'');
+        if(!login||!name){status=400;result={error:'Login va nom majburiy'};}
+        else if(u.id){
+          const i=db.users.findIndex(x=>x.id===u.id);
+          if(i<0){status=404;result={error:'Foydalanuvchi topilmadi'};}
+          else{
+            if(pass&&pass.length<6){status=400;result={error:'Parol kamida 6 belgi'};}
+            else{db.users[i]={...db.users[i],login,name,role:u.role||'user',active:u.active||'ha',pass:pass||db.users[i].pass};save();result=publicStatic(staticMe);}
+          }
+        }else{
+          if(pass.length<6){status=400;result={error:'Parol kamida 6 belgi'};}
+          else if(db.users.some(x=>x.login===login)){status=400;result={error:'Bu login band'};}
+          else{db.users.push({id:crypto.randomUUID(),login,pass,name,role:u.role||'user',active:u.active||'ha'});save();result=publicStatic(staticMe);}
+        }
+      }
+    }else{status=404;result={error:'Endpoint topilmadi'};}
+    function publicStatic(me){
+      return {me,today:uzDate(),tables:db.tables,users:me.role==='admin'?db.users.map(u=>({...u,pass:undefined})):[]};
+    }
+    return new Response(JSON.stringify(result),{status,headers:{'Content-Type':'application/json'}});
+  };
+})();
+let TOKEN='',D=null,TAB='bosh',EDIT=null,FILTER={},FROM='',TO='',SV={who:'',filial:''},OPERATOR='';
+const TABS={kirim:'Kassaga prixod',mahsulot:"Ta'minotchidan mahsulot",tolov:"Ta'minotchiga to'lov",bozor:'Bozor xarajati',ishxona:'Ishxona xarajati'};
+const LABEL={manba:'Kimdan / manba',summa:"Summa (so'm)",izoh:'Izoh',taminotchi:"Ta'minotchi",mahsulot:'Mahsulot',birlik:"O'lchov",miqdor:'Miqdori',narx:'Narxi',turi:'Xarajat turi',sana:'Sana',filial:'Kim kiritdi'};
+const FIELDS={kirim:['manba','summa','izoh'],mahsulot:['taminotchi','mahsulot','birlik','miqdor','narx','summa','izoh'],tolov:['taminotchi','summa','izoh'],bozor:['mahsulot','birlik','miqdor','narx','summa','izoh'],ishxona:['turi','summa','izoh']};
+function el(tag,attrs,...children){
+  const e=document.createElement(tag);
+  Object.entries(attrs||{}).forEach(([k,v])=>{
+    if(k.startsWith('on'))e[k]=v;
+    else if(k==='text')e.textContent=v;
+    else if(k==='class')e.className=v;
+    else e.setAttribute(k,v);
+  });
+  children.flat().forEach(c=>{
+    if(c==null)return;
+    e.appendChild(typeof c==='string'?document.createTextNode(c):c);
+  });
+  return e;
+}
+function money(n){return (Math.round((+n||0)*100)/100).toLocaleString('ru-RU')}
+function dmy(s){s=String(s||'');return s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4)+s.slice(10,16)}
+function msg(t,ok=false){const m=document.querySelector('#msg');m.textContent=t;m.style.background=ok?'#15803d':'#b91c1c';m.style.display='block';clearTimeout(m.t);m.t=setTimeout(()=>m.style.display='none',4000)}
+async function api(path,options={}){const r=await fetch(path,{...options,headers:{'Content-Type':'application/json','Authorization':'Bearer '+TOKEN,...(options.headers||{})}});const d=await r.json();if(!r.ok){if(r.status===401&&D){TOKEN='';D=null;render()}throw new Error(d.error||'Xatolik')}return d}
+function sum(rows){return rows.reduce((s,r)=>s+(+r.summa||0),0)}function inRange(r){const d=String(r.sana).slice(0,10);return(!FROM||d>=FROM)&&(!TO||d<=TO)}
+function unique(key,field){const s=new Set();(D.tables[key]||[]).forEach(r=>{if(r[field])s.add(r[field])});return [...s].sort()}
+function suppliers(){return [...new Set([...unique('mahsulot','taminotchi'),...unique('tolov','taminotchi')])].sort()}
+function periodBar(){const today=D.today;const quick=(text,from,to)=>el('button',{text,type:'button',onclick(){FROM=from;TO=to;render()}},);const date=(label,value,on)=>el('label',{text:label},el('input',{type:'date',value,onchange(){on(this.value);render()}}));return el('div',{class:'bar noprint'},date('Sanadan',FROM,v=>FROM=v),date('Sanagacha',TO,v=>TO=v),quick('Bugun',today,today),quick('Shu oy',today.slice(0,8)+'01',today),quick('Shu yil',today.slice(0,5)+'01-01',today),quick('Hammasi','',''))}
+function simpleTable(head,rows,foot){
+  function tr(r,tag){
+    return el('tr',{}, r.map(c => el(tag,{
+      class: typeof c === 'number' ? 'n' : '',
+      text: typeof c === 'number' ? money(c) : String(c)
+    })));
+  }
+  return el('div',{class:'wrap'},
+    el('table',{},
+      el('thead',{},tr(head,'th')),
+      el('tbody',{},rows.map(r=>tr(r,'td'))),
+      foot ? el('tfoot',{},tr(foot,'td')) : null
+    )
+  );
+}
+function loginView(app){
+  const login=el('input',{placeholder:'Foydalanuvchi ismi yoki login',required:'',autocapitalize:'none',autocomplete:'username'});
+  const pass=el('input',{type:'password',placeholder:'Parol',required:'',autocomplete:'current-password'});
+  app.appendChild(el('form',{id:'login',class:'box',onsubmit:async e=>{
+    e.preventDefault();
+    try{
+      const d=await api('/api/login',{method:'POST',body:JSON.stringify({login:login.value,password:pass.value})});
+      TOKEN=d.token;D=d.data;OPERATOR='';render();
+    }catch(e){msg(e.message)}
+  }},el('h3',{text:'Savdo bazasi'}),login,pass,el('button',{class:'main',text:'Kirish',type:'submit'})));
+}
+function operatorBar(){
+  if(D.me.role!=='admin') return null;
+  const select=el('select',{
+    onchange(){OPERATOR=this.value;render();}
+  },
+    el('option',{value:'',text:'Barcha foydalanuvchilar'}),
+    ...D.users.map(u=>el('option',{value:u.id,text:u.name}))
+  );
+  select.value=OPERATOR;
+  return el('div',{class:'bar noprint'},
+    el('label',{text:'Amallarni ko‘rayotgan foydalanuvchi'},select)
+  );
+}
+function dashView(main){
+  main.appendChild(operatorBar());
+  main.appendChild(periodBar());
+  const current={};
+  Object.keys(TABS).forEach(k=>current[k]=D.tables[k].filter(r=>inRange(r)&&(!OPERATOR||r.userId===OPERATOR)));
+  const all={};
+  Object.keys(TABS).forEach(k=>all[k]=sum(D.tables[k].filter(r=>(!OPERATOR||r.userId===OPERATOR)&&(!TO||String(r.sana).slice(0,10)<=TO))));
+  const card=(n,v)=>el('div',{class:'card'},el('small',{text:n}),el('div',{text:money(v)}));
+  main.appendChild(el('div',{class:'cards'},
+    card('Kassa qoldig‘i',all.kirim-all.tolov-all.bozor-all.ishxona),
+    card("Ta'minotchilarga qarz",all.mahsulot-all.tolov),
+    ...Object.keys(TABS).map(k=>card(TABS[k]+' (davrda)',sum(current[k])))
+  ));
+  const names={};
+  Object.keys(TABS).forEach(k=>current[k].forEach(r=>names[r.userId]=r.filial));
+  const rows=Object.keys(names).map(id=>{
+    const v=Object.keys(TABS).map(k=>sum(current[k].filter(r=>r.userId===id)));
+    return[names[id],...v,v[0]-v[2]-v[3]-v[4]];
+  });
+  main.appendChild(el('div',{class:'box'},
+    el('h3',{text:OPERATOR?'Tanlangan foydalanuvchi amallari':'Kim bo‘yicha (tanlangan davr)'}),
+    simpleTable(['Kim',...Object.keys(TABS).map(k=>TABS[k]),'Kassa farqi'],rows)
+  ));
+}
+async function saveRow(key,values,id){try{const d=await api('/api/row',{method:'POST',body:JSON.stringify({key,values,id})});D=d;EDIT=null;render();msg('Saqlandi',true)}catch(e){msg(e.message)}}
+async function deleteRow(key,id){if(!confirm("Yozuv o'chirilsinmi?"))return;try{const d=await api('/api/row/delete',{method:'POST',body:JSON.stringify({key,id})});D=d;render();msg("O'chirildi",true)}catch(e){msg(e.message)}}
+function tableView(main,key){
+  const fields=FIELDS[key], inputs={};
+  const form=el('form',{class:'box form noprint',onsubmit:e=>{
+    e.preventDefault();
+    const d={};
+    fields.forEach(n=>d[n]=inputs[n].value);
+    saveRow(key,d,EDIT?.id);
+  }});
+  fields.forEach(n=>{
+    let a={value:EDIT?EDIT[n]??'':''};
+    if(['summa','miqdor','narx'].includes(n)){a.type='number';a.step='any';a.min='0'}
+    if(n==='summa'&&fields.includes('miqdor')) a.readonly='';
+    else if(!['izoh','birlik'].includes(n)) a.required='';
+    let i;
+    if(n==='birlik'){
+      i=el('select',{},['kg','dona','litr','metr','qop','quti'].map(o=>el('option',{text:o,value:o})));
+      if(EDIT)i.value=EDIT[n];
+    }else i=el('input',a);
+    inputs[n]=i;
+    if(['taminotchi','mahsulot','manba','turi'].includes(n)){
+      const list=n==='taminotchi'?suppliers():unique(key,n);
+      form.appendChild(el('datalist',{id:'dl_'+n},...list.map(o=>el('option',{value:o}))));
+      i.setAttribute('list','dl_'+n);
+    }
+    form.appendChild(el('label',{text:''},LABEL[n],i));
+  });
+  if(inputs.miqdor&&inputs.narx){
+    const calc=()=>inputs.summa.value=Math.round((+inputs.miqdor.value||0)*(+inputs.narx.value||0)*100)/100||'';
+    inputs.miqdor.oninput=calc;
+    inputs.narx.oninput=calc;
+  }
+  form.appendChild(el('button',{class:'main',type:'submit',text:EDIT?"O'zgarishni saqlash":"+ Qo'shish"}));
+  if(EDIT)form.appendChild(el('button',{type:'button',text:'Bekor qilish',onclick(){EDIT=null;render()}}));
+  main.appendChild(form);
+  if(D.me.role==='admin'){
+    const operatorSelect=el('select',{
+      onchange(){OPERATOR=this.value;render();}
+    },
+      el('option',{value:'',text:'Barcha foydalanuvchilar'}),
+      ...D.users.map(u=>el('option',{value:u.id,text:u.name}))
+    );
+    operatorSelect.value=OPERATOR;
+    main.appendChild(el('div',{class:'bar noprint'},
+      el('label',{text:'Amal qilgan foydalanuvchi'},operatorSelect)
+    ));
+  }
+  const cols=['sana','filial',...fields],body=el('tbody'),foot=el('tfoot');
+  function val(r,c){
+    if(c==='sana')return dmy(r[c]);
+    if(['summa','miqdor','narx'].includes(c))return money(r[c]);
+    return String(r[c]??'');
+  }
+  function fill(){
+    body.textContent='';foot.textContent='';
+    const shown=D.tables[key].filter(r=>(!OPERATOR||D.me.role!=='admin'||r.userId===OPERATOR)&&inRange(r)&&cols.every(c=>{
+      const q=(FILTER[c]||'').toLowerCase().replace(/\s/g,'');
+      return !q||val(r,c).toLowerCase().replace(/\s/g,'').includes(q);
+    })).reverse();
+    window.shown=shown;
+    shown.forEach(r=>{
+      const can=D.me.role==='admin'||String(r.sana).slice(0,10)==D.today;
+      body.appendChild(el('tr',{},
+        ...cols.map(c=>el('td',{class:['summa','miqdor','narx'].includes(c)?'n':'',text:val(r,c)})),
+        el('td',{class:'noprint'},
+          can?[el('button',{text:'✎',onclick(){EDIT=r;render();scrollTo(0,0)}}),
+               el('button',{text:'🗑',onclick(){deleteRow(key,r.id)}})]:null
+        )
+      ));
+    });
+    foot.appendChild(el('tr',{},
+      ...cols.map((c,i)=>el('td',{class:['summa','miqdor','narx'].includes(c)?'n':'',
+        text:i===0?'Jami: '+shown.length+' ta':c==='summa'?money(sum(shown)):''})),
+      el('td',{class:'noprint'})
+    ));
+  }
+  fill();
+  const head=el('thead',{},
+    el('tr',{},...cols.map(c=>el('th',{text:LABEL[c]})),el('th',{class:'noprint'})),
+    el('tr',{class:'filter-row'},
+      ...cols.map(c=>el('th',{},el('input',{placeholder:'🔍 filtr',value:FILTER[c]||'',oninput(){FILTER[c]=this.value;fill()}}))),
+      el('th',{class:'noprint'})
+    )
+  );
+  main.appendChild(el('div',{class:'box'},
+    el('h3',{text:TABS[key]}),
+    periodBar(),
+    el('div',{class:'bar noprint'},
+      el('button',{text:'⬇ Excelga yuklash',onclick(){csv(key,[cols.map(c=>LABEL[c])].concat(window.shown.map(r=>cols.map(c=>c==='sana'?dmy(r[c]):r[c]))));}}),
+      el('button',{text:'🖨 Chop etish',onclick(){print();}})
+    ),
+    el('div',{class:'wrap'},el('table',{},head,body,foot))
+  ));
+}
+function csv(name,rows){const t=rows.map(r=>r.map(c=>{let s=typeof c==='number'?String(c).replace('.',','):String(c);if(typeof c!=='number'&&/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'}).join(';')).join('\r\n');const a=el('a',{href:URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv;charset=utf-8'})),download:name+'_'+D.today+'.csv'});document.body.appendChild(a);a.click();a.remove()}
+function sverkaView(main){
+  const filials=new Set();
+  ['mahsulot','tolov'].forEach(k=>(D.tables[k]||[]).forEach(r=>r.filial&&filials.add(r.filial)));
+  const select=(v,list,first,set)=>{
+    const s=el('select',{onchange(){set(this.value);render()}},
+      el('option',{value:'',text:first}),
+      ...list.map(o=>el('option',{value:o,text:o}))
+    );
+    s.value=v;
+    return s;
+  };
+  main.appendChild(el('div',{class:'bar noprint'},
+    el('label',{text:"Ta'minotchi"},
+      select(SV.who,suppliers(),'— tanlang —',v=>SV.who=v)
+    ),
+    D.me.role==='admin'?el('label',{text:'Filial'},
+      select(SV.filial,[...filials],'Hammasi',v=>SV.filial=v)
+    ):null
+  ));
+  main.appendChild(periodBar());
+  if(!SV.who){
+    main.appendChild(el('div',{class:'box',text:"Akt sverka uchun ta'minotchini tanlang."}));
+    return;
+  }
+  const pick=k=>D.tables[k].filter(r=>r.taminotchi===SV.who&&(!SV.filial||r.filial===SV.filial));
+  const ops=[
+    ...pick('mahsulot').map(r=>({sana:r.sana,filial:r.filial,nom:r.mahsulot+' — '+money(r.miqdor)+' '+r.birlik+' × '+money(r.narx),olindi:+r.summa,tolandi:0})),
+    ...pick('tolov').map(r=>({sana:r.sana,filial:r.filial,nom:"To'lov"+(r.izoh?' ('+r.izoh+')':''),olindi:0,tolandi:+r.summa}))
+  ].sort((a,b)=>a.sana<b.sana?-1:a.sana>b.sana?1:0);
+  let bal=0,start=0,olindi=0,tolandi=0;
+  const rows=[];
+  ops.forEach(o=>{
+    const d=String(o.sana).slice(0,10);
+    if(TO&&d>TO)return;
+    bal+=o.olindi-o.tolandi;
+    if(FROM&&d<FROM){start=bal;return;}
+    olindi+=o.olindi;tolandi+=o.tolandi;
+    rows.push([dmy(o.sana),o.filial,o.nom,o.olindi,o.tolandi,bal]);
+  });
+  const foot=['Jami','','Davr oxiridagi qarz',olindi,tolandi,start+olindi-tolandi];
+  const head=['Kun.oy.yil','Kim','Amal','Olingan mahsulot',"To'langan",'Qarz qoldig‘i'];
+  main.appendChild(el('div',{class:'box'},
+    el('h3',{text:'AKT SVERKA: '+SV.who+(SV.filial?' / '+SV.filial:'')}),
+    el('p',{text:'Davr: '+(FROM?dmy(FROM):'boshidan')+' — '+dmy(TO||D.today)+' holatiga'}),
+    el('p',{text:'Davr boshidagi qarz: '+money(start)+" so'm"}),
+    simpleTable(head,rows,foot),
+    el('p',{style:'margin-top:28px',text:'Biz tomondan: ______________        Ta\'minotchi: ______________'}),
+    el('div',{class:'bar noprint'},
+      el('button',{text:'🖨 Chop etish',onclick(){print();}}),
+      el('button',{text:'⬇ Excelga yuklash',onclick(){csv('sverka',[head].concat(rows,[foot]));}})
+    )
+  ));
+}
+function usersView(main){
+  const u=EDIT||{};
+  const login=el('input',{value:u.login||'',required:''});
+  const name=el('input',{value:u.name||'',required:''});
+  const pass=el('input',{
+    type:'text',
+    placeholder:EDIT?"Bo‘sh qolsa eski parol saqlanadi":"Kamida 6 belgili parol",
+    autocomplete:'new-password'
+  });
+  const role=el('select',{},
+    el('option',{value:'user',text:'Foydalanuvchi'}),
+    el('option',{value:'admin',text:'Admin'})
+  );
+  const act=el('select',{},
+    el('option',{value:'ha',text:'Faol'}),
+    el('option',{value:'yoq',text:'Bloklangan'})
+  );
+  role.value=u.role||'user';act.value=u.active||'ha';
+  main.appendChild(el('form',{class:'box form',onsubmit:async e=>{
+    e.preventDefault();
+    try{
+      const d=await api('/api/user',{method:'POST',body:JSON.stringify({user:{
+        id:u.id,login:login.value,name:name.value,pass:pass.value,role:role.value,active:act.value
+      }})});
+      D=d;EDIT=null;render();msg('Saqlandi',true);
+    }catch(e){msg(e.message)}
+  }},
+    el('label',{},'Login',login),
+    el('label',{},'Nomi',name),
+    el('label',{},EDIT?'Yangi parol':'Parol',pass),
+    el('label',{},'Huquqi',role),
+    EDIT?el('label',{},'Holati',act):null,
+    el('button',{class:'main',type:'submit',text:EDIT?'Saqlash':"+ Foydalanuvchi qo‘shish"}),
+    EDIT?el('button',{type:'button',text:'Bekor qilish',onclick(){EDIT=null;render()}}):null
+  ));
+  main.appendChild(el('div',{class:'box wrap'},
+    el('table',{},
+      el('thead',{},el('tr',{},...['Login','Nomi','Huquqi','Holati',''].map(t=>el('th',{text:t})))),
+      el('tbody',{},...D.users.map(x=>el('tr',{},
+        ...[x.login,x.name,x.role==='admin'?'Admin':'Foydalanuvchi',x.active==='ha'?'Faol':'Bloklangan'].map(t=>el('td',{text:t})),
+        el('td',{},el('button',{text:'✎ Parolni o‘zgartirish',onclick(){EDIT=x;render()}}))
+      )))
+    )
+  ));
+}
+function render(){const app=document.querySelector('#app');app.textContent='';if(!D)return loginView(app);const header=el('header',{},el('b',{text:'Savdo bazasi — '+D.me.name}),el('button',{text:'⟳ Yangilash',onclick:async function(){try{D=await api('/api/data');render();msg('Yangilandi',true)}catch(e){msg(e.message)}}}),el('button',{text:'Chiqish',onclick:async()=>{await api('/api/logout',{method:'POST',body:JSON.stringify({token:TOKEN})}).catch(()=>{});TOKEN='';D=null;render()}}));app.appendChild(header);let tabs=[['bosh','Hisobot'],...Object.keys(TABS).map(k=>[k,TABS[k]]),['sverka','Akt sverka']];if(D.me.role==='admin')tabs.push(['users','Foydalanuvchilar']);app.appendChild(el('nav',{},tabs.map(t=>el('button',{text:t[1],class:TAB===t[0]?'on':'',onclick(){TAB=t[0];EDIT=null;FILTER={};render()}}))));const main=el('main');app.appendChild(main);if(TAB==='bosh')dashView(main);else if(TAB==='sverka')sverkaView(main);else if(TAB==='users')usersView(main);else tableView(main,TAB)}
+render();
+</script>
+</body>
+</html>
